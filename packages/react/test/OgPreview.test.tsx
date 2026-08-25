@@ -113,8 +113,37 @@ describe('OgPreview', () => {
 
     // Scoped to the label element: a bare regex also matches every ancestor
     // whose textContent happens to contain the phrase.
-    expect(screen.getByText('Redirect chain', { selector: '.ogp-chain-label' })).toBeTruthy();
+    expect(screen.getByText(/Redirected 1/, { selector: '.ogp-chain-label' })).toBeTruthy();
     expect(screen.getAllByText(/dest\.example/).length).toBeGreaterThan(0);
+  });
+
+  it('summarises the findings by severity', async () => {
+    stubFetch(result());
+    render(<OgPreview endpoint="/api/og-inspect" />);
+    await scan();
+
+    await waitFor(() => expect(screen.getByText('Meta-tag inspector')).toBeTruthy());
+
+    // The fixture has a title, description and twitter:card but no image,
+    // canonical, alt text or site name — so it must show both an error count
+    // and a warning count, not a single undifferentiated failure tally.
+    expect(screen.getByText(/✕ \d/)).toBeTruthy();
+    expect(screen.getByText(/! \d/)).toBeTruthy();
+    expect(screen.getByText(/✓ \d/)).toBeTruthy();
+  });
+
+  it('grades a missing image as an error and a missing canonical as a warning', async () => {
+    stubFetch(result());
+    render(<OgPreview endpoint="/api/og-inspect" />);
+    await scan();
+
+    await waitFor(() => expect(screen.getByText('Image is missing')).toBeTruthy());
+
+    const imageRow = screen.getByText('Image is missing').closest('.ogp-finding');
+    const canonicalRow = screen.getByText('No canonical URL').closest('.ogp-finding');
+
+    expect(imageRow?.className).toContain('ogp-finding-error');
+    expect(canonicalRow?.className).toContain('ogp-finding-warn');
   });
 
   it('renders a blocked platform as a neutral note, not an error', async () => {

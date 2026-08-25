@@ -1,6 +1,6 @@
 {
   "name": "@linkforty/og-react",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "React component for the Open Graph share-preview inspector (SSR-safe).",
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./styles": "./dist/styles.css"
   },
   "files": ["dist"],
   "sideEffects": false,

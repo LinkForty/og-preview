@@ -1,5 +1,6 @@
-import type { InspectResult, OgTags, PlatformResult } from '@linkforty/og-core';
-import { useCallback, useId, useState } from 'react';
+import type { InspectResult, PlatformResult } from '@linkforty/og-core';
+import { useCallback, useId, useMemo, useState } from 'react';
+import { buildFindings, countBySeverity } from './findings.js';
 
 /**
  * Drop-in inspector UI.
@@ -7,6 +8,12 @@ import { useCallback, useId, useState } from 'react';
  * The component owns the input, the request and the rendering; the host page
  * supplies only an `endpoint`, so anyone can stand up their own backend rather
  * than depending on someone else's service.
+ *
+ * Layout is preview on the left, per-tag verdicts on the right — the shape
+ * people already expect from this class of tool. What is different is the
+ * agreement banner: because the backend fetches once per platform, this can
+ * report that platforms disagree with each other, which a single-fetch tool
+ * cannot detect at all.
  *
  * Everything rendered here comes from an arbitrary third-party page. It is all
  * emitted as React children so it is escaped by default — there is no
@@ -18,55 +25,6 @@ export interface OgPreviewProps {
   endpoint: string;
   initialUrl?: string;
   className?: string;
-}
-
-interface Finding {
-  label: string;
-  ok: boolean;
-  detail: string;
-}
-
-function findingsFor(tags: OgTags): Finding[] {
-  const title = tags.title ?? '';
-  const titleLength = title.length;
-
-  return [
-    {
-      label: 'og:title',
-      ok: tags.title !== null,
-      detail: tags.title ? `"${title}"` : 'Missing — the card will fall back to the URL.',
-    },
-    {
-      label: 'og:description',
-      ok: tags.description !== null,
-      detail: tags.description ?? 'Missing — the card renders without supporting text.',
-    },
-    {
-      label: 'og:image',
-      ok: tags.image !== null,
-      detail: tags.image ?? 'Missing — the card falls back to plain text or a favicon.',
-    },
-    {
-      label: 'twitter:card',
-      ok: tags.twitterCard !== null,
-      detail:
-        tags.twitterCard ??
-        'Missing — X falls back to Open Graph. Set summary_large_image for a full-width image.',
-    },
-    {
-      label: 'canonical',
-      ok: tags.canonical !== null,
-      detail: tags.canonical ?? 'Missing — recommended to avoid duplicate-content ambiguity.',
-    },
-    {
-      label: 'title length',
-      ok: titleLength >= 50 && titleLength <= 60,
-      detail:
-        titleLength === 0
-          ? 'No title to measure.'
-          : `${titleLength} characters. 50–60 renders without truncation on most platforms.`,
-    },
-  ];
 }
 
 function hostOf(url: string | null): string {
@@ -96,7 +54,9 @@ function CardPreview({ result }: { result: PlatformResult }) {
           onError={() => setImageFailed(true)}
         />
       ) : (
-        <div className="ogp-card-image ogp-card-image-empty">No image</div>
+        <div className="ogp-card-image ogp-card-image-empty">
+          <span>No og:image</span>
+        </div>
       )}
       <div className="ogp-card-body">
         <span className="ogp-card-host">{hostOf(tags.url ?? result.finalUrl)}</span>
@@ -114,12 +74,14 @@ function RedirectChain({ result }: { result: PlatformResult }) {
 
   return (
     <div className="ogp-chain">
-      <span className="ogp-chain-label">Redirect chain</span>
+      <span className="ogp-chain-label">
+        Redirected {result.chain.length - 1}× before responding
+      </span>
       <ol>
         {result.chain.map((hop, i) => (
           <li key={`${hop.url}-${i}`}>
-            <code>{hop.status}</code> {hop.url}
-            {hop.location ? <span className="ogp-chain-arrow"> → {hop.location}</span> : null}
+            <code className="ogp-chain-status">{hop.status}</code>
+            <span className="ogp-chain-url">{hop.url}</span>
           </li>
         ))}
       </ol>
@@ -127,42 +89,68 @@ function RedirectChain({ result }: { result: PlatformResult }) {
   );
 }
 
-function PlatformPanel({ result }: { result: PlatformResult }) {
+function Inspector({ result }: { result: PlatformResult }) {
+  const findings = useMemo(() => (result.tags ? buildFindings(result.tags) : []), [result.tags]);
+  const counts = useMemo(() => countBySeverity(findings), [findings]);
+
   if (result.outcome === 'blocked') {
     return (
-      <div className="ogp-panel">
-        {/* Neutral, not an error: a WAF refusing an unknown bot says nothing
-            about the page's metadata, and styling it as a failure would make
-            the tool look wrong on perfectly ordinary sites. */}
+      <div className="ogp-inspector">
+        <div className="ogp-inspector-head">
+          <h3>Meta-tag inspector</h3>
+        </div>
+        {/* Neutral, not an error: a bot filter refusing an unknown user-agent
+            says nothing about the page's metadata, and styling it as a failure
+            would make the tool look wrong on perfectly ordinary sites. */}
         <p className="ogp-note">
           {result.platform.label} was refused by this site (HTTP {result.finalStatus}). That is a
-          bot filter, not a metadata problem — this platform is excluded from the comparison.
+          bot filter, not a metadata problem, so this platform is left out of the comparison.
         </p>
-        <RedirectChain result={result} />
       </div>
     );
   }
 
   if (result.outcome === 'error' || !result.tags) {
     return (
-      <div className="ogp-panel">
+      <div className="ogp-inspector">
+        <div className="ogp-inspector-head">
+          <h3>Meta-tag inspector</h3>
+        </div>
         <p className="ogp-error">
           Could not fetch as {result.platform.label}: {result.error ?? 'unknown error'}
         </p>
-        <RedirectChain result={result} />
       </div>
     );
   }
 
   return (
-    <div className="ogp-panel">
-      <CardPreview result={result} />
-      <RedirectChain result={result} />
+    <div className="ogp-inspector">
+      <div className="ogp-inspector-head">
+        <h3>Meta-tag inspector</h3>
+        <div className="ogp-counts">
+          {counts.error > 0 ? (
+            <span className="ogp-count ogp-count-error">✕ {counts.error}</span>
+          ) : null}
+          {counts.warn > 0 ? (
+            <span className="ogp-count ogp-count-warn">! {counts.warn}</span>
+          ) : null}
+          <span className="ogp-count ogp-count-pass">✓ {counts.pass}</span>
+        </div>
+      </div>
+
       <ul className="ogp-findings">
-        {findingsFor(result.tags).map((finding) => (
-          <li key={finding.label} className={finding.ok ? 'ogp-pass' : 'ogp-fail'}>
-            <code>{finding.label}</code>
-            <span>{finding.detail}</span>
+        {findings.map((finding) => (
+          <li key={finding.tag} className={`ogp-finding ogp-finding-${finding.severity}`}>
+            <span className="ogp-finding-icon" aria-hidden="true">
+              {finding.severity === 'pass' ? '✓' : finding.severity === 'warn' ? '!' : '✕'}
+            </span>
+            <div className="ogp-finding-body">
+              <div className="ogp-finding-head">
+                <strong>{finding.title}</strong>
+                <code>{finding.tag}</code>
+              </div>
+              <p>{finding.detail}</p>
+            </div>
           </li>
         ))}
       </ul>
@@ -203,7 +191,6 @@ export function OgPreview({ endpoint, initialUrl = '', className }: OgPreviewPro
   );
 
   const activeResult = result?.platforms[active];
-  const differing = new Set(result?.agreement.differingFields ?? []);
 
   return (
     <div className={className ? `ogp ${className}` : 'ogp'}>
@@ -211,32 +198,36 @@ export function OgPreview({ endpoint, initialUrl = '', className }: OgPreviewPro
         <label htmlFor={inputId} className="ogp-label">
           URL to check
         </label>
-        <input
-          id={inputId}
-          type="url"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://example.com/page"
-          className="ogp-input"
-          required
-        />
-        <button type="submit" className="ogp-button" disabled={loading}>
-          {loading ? 'Checking every platform…' : 'Check'}
-        </button>
+        <div className="ogp-field">
+          <input
+            id={inputId}
+            type="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://example.com/page"
+            className="ogp-input"
+            required
+          />
+          <button type="submit" className="ogp-button" disabled={loading}>
+            {loading ? 'Checking…' : 'Check'}
+          </button>
+        </div>
       </form>
 
-      {error ? <p className="ogp-error">{error}</p> : null}
+      {error ? <p className="ogp-error ogp-error-block">{error}</p> : null}
 
       {result ? (
         <>
           {result.agreement.identical ? (
-            <p className="ogp-agree">Every platform sees the same metadata.</p>
+            <p className="ogp-agree">
+              <span aria-hidden="true">✓</span> Every platform sees the same metadata.
+            </p>
           ) : (
             // The state no single-fetch tool can produce, so it leads.
             <div className="ogp-diverge">
               <strong>Platforms disagree.</strong> These differ depending on which scraper asks:{' '}
-              {result.agreement.differingFields.join(', ')}. Compare the tabs below — a redirect
-              chain on some platforms and not others is the usual cause.
+              <em>{result.agreement.differingFields.join(', ')}</em>. Compare the tabs below — a
+              redirect on some platforms and not others is the usual cause.
             </div>
           )}
 
@@ -257,16 +248,19 @@ export function OgPreview({ endpoint, initialUrl = '', className }: OgPreviewPro
                 onClick={() => setActive(index)}
               >
                 {platform.platform.label}
-                {!result.agreement.identical && platform.outcome === 'ok' && differing.size > 0 ? (
-                  <span className="ogp-tab-flag" aria-label="differs">
-                    •
-                  </span>
-                ) : null}
               </button>
             ))}
           </div>
 
-          {activeResult ? <PlatformPanel result={activeResult} /> : null}
+          {activeResult ? (
+            <div className="ogp-results">
+              <div className="ogp-preview-col">
+                <CardPreview result={activeResult} />
+                <RedirectChain result={activeResult} />
+              </div>
+              <Inspector result={activeResult} />
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>

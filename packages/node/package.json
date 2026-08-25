@@ -1,6 +1,6 @@
 {
   "name": "@linkforty/og-node",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Node fetcher for @linkforty/og-core, hardened against SSRF — safe to point at untrusted URLs.",
   "license": "MIT",
   "type": "module",

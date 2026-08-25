@@ -143,3 +143,40 @@ describe('createNodeFetcher', () => {
     expect(init.redirect).toBe('manual');
   });
 });
+
+describe('binary bodies', () => {
+  it('returns the original bytes alongside the decoded text', async () => {
+    // A PNG's first byte is 0x89, which is not valid UTF-8 on its own — it
+    // decodes to U+FFFD and is unrecoverable from the string. Fetching an image
+    // through this fetcher has to be possible, or a caller that needs one is
+    // pushed into writing a second, unguarded fetcher.
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    stubDns({ 'img.test': ['93.184.216.34'] });
+    fetchSpy.mockResolvedValue(new Response(png, { status: 200 }));
+
+    const result = await createNodeFetcher()('https://img.test/a.png', OPTIONS);
+
+    expect(result.bodyBytes).toBeInstanceOf(Uint8Array);
+    expect(Array.from(result.bodyBytes as Uint8Array)).toEqual(Array.from(png));
+    // The decoded string has already lost the data, which is the whole point.
+    expect(new TextEncoder().encode(result.body).length).not.toBe(png.length);
+  });
+
+  it('still decodes text bodies correctly', async () => {
+    stubDns({ 'example.com': ['93.184.216.34'] });
+    fetchSpy.mockResolvedValue(htmlResponse('<title>Héllo wörld</title>'));
+
+    const result = await createNodeFetcher()('https://example.com/', OPTIONS);
+
+    expect(result.body).toContain('Héllo wörld');
+  });
+
+  it('caps bytes as well as text', async () => {
+    stubDns({ 'big.test': ['93.184.216.34'] });
+    fetchSpy.mockResolvedValue(htmlResponse('x'.repeat(5000)));
+
+    const result = await createNodeFetcher({ maxBytes: 1000 })('https://big.test/', OPTIONS);
+
+    expect((result.bodyBytes as Uint8Array).length).toBeLessThanOrEqual(1000);
+  });
+});

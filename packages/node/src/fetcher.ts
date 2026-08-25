@@ -62,14 +62,20 @@ function assertProtocolAllowed(url: URL): void {
   }
 }
 
-/** Reads a response body, stopping once `maxBytes` have been consumed. */
-async function readCapped(response: Response, maxBytes: number): Promise<string> {
+/**
+ * Reads a response body as bytes, stopping once `maxBytes` have been consumed.
+ *
+ * Bytes rather than text: decoding here would be lossy for anything that is not
+ * UTF-8, and a caller fetching an image through this same guarded path could
+ * never recover the original from a decoded string. Text callers decode from
+ * this, which costs one pass and keeps one code path.
+ */
+async function readCappedBytes(response: Response, maxBytes: number): Promise<Uint8Array> {
   const body = response.body;
-  if (!body) return '';
+  if (!body) return new Uint8Array(0);
 
   const reader = body.getReader();
-  const decoder = new TextDecoder();
-  const chunks: string[] = [];
+  const chunks: Uint8Array[] = [];
   let total = 0;
 
   try {
@@ -79,14 +85,21 @@ async function readCapped(response: Response, maxBytes: number): Promise<string>
       if (!value) continue;
 
       total += value.byteLength;
-      chunks.push(decoder.decode(value, { stream: true }));
+      chunks.push(value);
     }
   } finally {
     // Stop the transfer rather than draining a hostile or enormous response.
     await reader.cancel().catch(() => {});
   }
 
-  return chunks.join('').slice(0, maxBytes);
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return combined.subarray(0, maxBytes);
 }
 
 export function createNodeFetcher(options: NodeFetcherOptions = {}): Fetcher {
@@ -133,7 +146,7 @@ export function createNodeFetcher(options: NodeFetcherOptions = {}): Fetcher {
           chain,
           finalUrl: current.toString(),
           finalStatus: response.status,
-          body: await readCapped(response, maxBytes),
+          ...toBody(await readCappedBytes(response, maxBytes)),
         };
       }
 
@@ -150,4 +163,12 @@ export function createNodeFetcher(options: NodeFetcherOptions = {}): Fetcher {
 
     throw new FetchRejectedError(`More than ${maxHops} redirects`);
   };
+}
+
+/**
+ * Presents one read as both shapes: decoded text for the Open Graph parser,
+ * and the original bytes for callers that need the file itself.
+ */
+function toBody(bytes: Uint8Array): { body: string; bodyBytes: Uint8Array } {
+  return { body: new TextDecoder().decode(bytes), bodyBytes: bytes };
 }

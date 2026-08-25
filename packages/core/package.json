@@ -1,6 +1,6 @@
 {
   "name": "@linkforty/og-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Runtime-agnostic engine that fetches a URL as each social platform and reports what every one of them sees.",
   "license": "MIT",
   "type": "module",

@@ -14,8 +14,20 @@ export interface FetchResult {
   chain: Hop[];
   finalUrl: string;
   finalStatus: number;
-  /** Response body, possibly truncated by the adapter. */
+  /** Response body decoded as text, possibly truncated by the adapter. */
   body: string;
+  /**
+   * The same body before decoding.
+   *
+   * `body` is UTF-8 decoded, which is lossy for anything that is not text — an
+   * image fetched through this interface cannot be recovered from it. Adapters
+   * therefore expose the raw bytes too, so a caller that wants an image (to
+   * composite into a generated card, say) can use the same guarded fetcher as
+   * everything else rather than standing up a second, unguarded one.
+   *
+   * Optional so a custom adapter that only ever handles text stays valid.
+   */
+  bodyBytes?: Uint8Array;
 }
 
 export interface FetchOptions {

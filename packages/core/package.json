@@ -1,0 +1,23 @@
+{
+  "name": "@linkforty/og-core",
+  "version": "0.1.0",
+  "description": "Runtime-agnostic engine that fetches a URL as each social platform and reports what every one of them sees.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "sideEffects": false,
+  "keywords": ["open-graph", "og", "social-preview", "share-card", "twitter-card", "metadata"],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit"
+  }
+}

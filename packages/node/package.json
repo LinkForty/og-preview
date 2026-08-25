@@ -1,0 +1,29 @@
+{
+  "name": "@linkforty/og-node",
+  "version": "0.1.0",
+  "description": "Node fetcher for @linkforty/og-core, hardened against SSRF — safe to point at untrusted URLs.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "sideEffects": false,
+  "keywords": ["open-graph", "og", "social-preview", "ssrf", "node"],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@linkforty/og-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2"
+  }
+}
